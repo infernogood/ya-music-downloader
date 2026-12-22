@@ -48,7 +48,9 @@ const isPackaged = app.isPackaged;
 const PY_SOURCE_DIR = isPackaged
   ? process.resourcesPath
   : path.join(PROJECT_ROOT, 'programms-source-code', 'yandex-music-downloader-3.5.5');
-const PYTHON_BIN = (isPackaged && fs.existsSync(path.join(process.resourcesPath, 'venv', 'bin', 'python')))
+const PYTHON_BIN = isPackaged && process.platform === 'linux'
+  ? path.join(process.resourcesPath, 'python', 'bin', 'python3.14')
+  : (isPackaged && fs.existsSync(path.join(process.resourcesPath, 'venv', 'bin', 'python')))
   ? path.join(process.resourcesPath, 'venv', 'bin', 'python')
   : '/opt/yandex-music-downloader/venv/bin/python';
 const PY_MODULE = 'ymd.ipc';
@@ -351,6 +353,7 @@ function startDownload(params) {
   for (const key of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TMP', 'TEMP', 'XDG_RUNTIME_DIR', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY']) {
     if (process.env[key]) cleanEnv[key] = process.env[key];
   }
+  cleanEnv.PYTHONNOUSERSITE = '1';
   cleanEnv.PYTHONPATH = PY_SOURCE_DIR;
   cleanEnv.PYTHONUNBUFFERED = '1';
   cleanEnv.PYTHONIOENCODING = 'utf-8';
@@ -371,6 +374,8 @@ function startDownload(params) {
   downloadChild = child;
   let stdoutBuffer = '';
   let finishedSeen = false;
+  let errorSeen = false;
+  let stderrTail = '';
 
   const handleLine = (line) => {
     const text = line.trim();
@@ -383,6 +388,7 @@ function startDownload(params) {
       return;
     }
     if (!data || typeof data !== 'object') return;
+    if (data.type === 'error') errorSeen = true;
     if (data.type === 'finished') finishedSeen = true;
     if (data.type === 'error' && typeof data.code !== 'string') {
       data.code = 'UNKNOWN';
@@ -403,11 +409,12 @@ function startDownload(params) {
 
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk) => {
-    // Диагностика Python — только в консоль Main, токен маскируется.
+    stderrTail = (stderrTail + chunk).slice(-4096);
     process.stderr.write(`[ymd.ipc] ${maskTokenText(chunk)}`);
   });
 
   child.on('error', (err) => {
+    errorSeen = true;
     emit({ type: 'error', code: 'SPAWN_FAILED', message: String(err.message || err) });
   });
 
@@ -416,6 +423,13 @@ function startDownload(params) {
     stdoutBuffer = '';
     if (downloadChild === child) downloadChild = null;
     currentDownloadToken = null;
+    if (!finishedSeen && !errorSeen && !signal) {
+      const missing = stderrTail.match(/ModuleNotFoundError: No module named '([a-zA-Z0-9_.]+)'/);
+      const message = missing
+        ? `Отсутствует модуль Python ${missing[1]}. Переустановите приложение.`
+        : `Загрузчик неожиданно завершился (код ${code}).`;
+      emit({ type: 'error', code: 'SIDECAR_EXIT', message });
+    }
     if (!finishedSeen) {
       emit({
         type: 'finished',

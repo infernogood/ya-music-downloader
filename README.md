@@ -38,6 +38,12 @@ npm --prefix electron-app install
 
 ## Сборка пакетов
 
+Для Linux x86_64 установите uv и запустите `./build-all.sh --linux`.
+RPM содержит отдельный CPython 3.14.9 и зависимости из `requirements-linux.txt`.
+После установки системный Python для запуска приложения не требуется.
+
+Для сборки обеих платформ выполните
+
 ```bash
 ./build-all.sh
 ```

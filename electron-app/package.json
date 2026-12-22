@@ -1,7 +1,7 @@
 {
   "name": "ymd-electron",
   "productName": "Ya Music Downloader",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Ya Music Downloader — Electron UI поверх Python sidecar (ymd.ipc)",
   "private": true,
   "license": "MIT",
